@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /reparto/{order} {
+      allow read: if request.auth != null
+        && resource.data.riderUid == request.auth.uid
+        && resource.data.estado in ['preparando', 'listo'];
+      allow write: if false;
+    }
+  }
+}

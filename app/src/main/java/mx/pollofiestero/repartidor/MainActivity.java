@@ -1,0 +1,285 @@
+package mx.pollofiestero.repartidor;
+
+import android.app.Activity;
+import android.os.Build;
+import android.os.Bundle;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.firestore.DocumentSnapshot;
+import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreSettings;
+import com.google.firebase.firestore.ListenerRegistration;
+import com.google.firebase.firestore.MemoryCacheSettings;
+import com.google.firebase.firestore.MetadataChanges;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+public final class MainActivity extends Activity {
+    private static final int BKG = 0xfffaf4e9, PAPER = 0xfffffdf8, INK = 0xff271e18, SUB = 0xff655348;
+    private static final int BRAND = 0xffa5331a, BORDER = 0xffe4d5c7, READY = 0xff245a37, LIGHT_GREEN = 0xffe4f2dd;
+    private FirebaseAuth auth;
+    private FirebaseFirestore db;
+    private ListenerRegistration listener;
+    private final List<Delivery> rows = new ArrayList<>();
+    private LinearLayout panel;
+    private ScrollView scroll;
+    private boolean demo, active, live;
+    private String selected;
+    private Delivery.Status filter;
+    private String syncMessage = "", currentUid, loginError = "";
+    private EditText emailBox;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (!FirebaseApp.getApps(this).isEmpty()) {
+            auth = FirebaseAuth.getInstance();
+            db = FirebaseFirestore.getInstance();
+            db.setFirestoreSettings(new FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build());
+        }
+        demo = state != null && state.getBoolean("demo");
+        if (demo) rows.addAll(Delivery.demo(System.currentTimeMillis()));
+        draw();
+    }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        out.putBoolean("demo", demo);
+        super.onSaveInstanceState(out);
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        active = true;
+        if (!demo && signedIn()) listen();
+    }
+    @Override protected void onStop() {
+        active = false;
+        stopListening();
+        super.onStop();
+    }
+    private boolean signedIn() { return auth != null && auth.getCurrentUser() != null; }
+    private void stopListening() { if (listener != null) { listener.remove(); listener = null; } }
+    private void listen() {
+        if (demo || !signedIn() || !active) return;
+        stopListening();
+        String uid = auth.getCurrentUser().getUid();
+        if (!uid.equals(currentUid)) rows.clear();
+        currentUid = uid;
+        live = false;
+        syncMessage = rows.isEmpty() ? "Conectando con caja…" : "Reconectando · verifica antes de salir";
+        draw();
+        listener = db.collection("reparto")
+            .whereEqualTo("riderUid", uid)
+            .whereIn("estado", Arrays.asList("preparando", "listo"))
+            .addSnapshotListener(MetadataChanges.INCLUDE, (snap, error) -> {
+                if (!active || demo || !signedIn() || !uid.equals(auth.getCurrentUser().getUid())) return;
+                if (error != null || snap == null) {
+                    rows.clear(); selected = null; live = false;
+                    syncMessage = "No se pudo verificar la bandeja. Revisa la conexión o el acceso.";
+                    draw(); return;
+                }
+                live = !snap.getMetadata().isFromCache();
+                rows.clear();
+                for (DocumentSnapshot doc : snap.getDocuments()) {
+                    Delivery delivery = Delivery.parse(doc.getId(), doc.getData());
+                    if (delivery != null) rows.add(delivery);
+                }
+                rows.sort(Delivery.ORDER);
+                if (selected != null && find(selected) == null) selected = null;
+                syncMessage = live ? "Conectado con caja" : "Sin confirmar con caja · los datos pueden estar desactualizados";
+                draw();
+            });
+    }
+    private Delivery find(String id) {
+        for (Delivery row : rows) if (row.id().equals(id)) return row;
+        return null;
+    }
+    private void leave() {
+        stopListening();
+        if (!demo && signedIn()) auth.signOut();
+        rows.clear(); selected = null; filter = null; loginError = ""; demo = false; currentUid = null;
+        draw();
+    }
+    private void startDemo() {
+        stopListening(); demo = true; selected = null; filter = null;
+        rows.clear(); rows.addAll(Delivery.demo(System.currentTimeMillis()));
+        draw();
+    }
+    @Override public void onBackPressed() {
+        if (selected != null) { selected = null; draw(); }
+        else if (demo) leave();
+        else super.onBackPressed();
+    }
+    private int dp(float n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    private GradientDrawable shape(int color, int radius, int border) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color); shape.setCornerRadius(dp(radius));
+        if (border != 0) shape.setStroke(dp(1), border);
+        return shape;
+    }
+    private RippleDrawable ripple(int color, int border) {
+        return new RippleDrawable(ColorStateList.valueOf(0x227b331a), shape(color, 15, border), shape(Color.WHITE, 15, 0));
+    }
+    private TextView text(String value, int sp, int color, boolean bold) {
+        TextView text = new TextView(this);
+        text.setText(value); text.setTextSize(sp); text.setTextColor(color);
+        if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return text;
+    }
+    private TextView put(LinearLayout root, String value, int sp, int color, boolean bold, int top) {
+        TextView text = text(value, sp, color, bold);
+        add(root, text, top);
+        return text;
+    }
+    private void add(LinearLayout root, View view, int top) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(top);
+        root.addView(view, params);
+    }
+    private Button button(String label, boolean primary, Runnable action) {
+        Button out = new Button(this);
+        out.setAllCaps(false); out.setText(label);
+        out.setTextSize(15); out.setTextColor(primary ? Color.WHITE : INK);
+        out.setMinHeight(dp(48)); out.setMinimumHeight(dp(48));
+        out.setPadding(dp(10), dp(8), dp(10), dp(8));
+        out.setBackground(ripple(primary ? BRAND : PAPER, primary ? 0 : BORDER));
+        out.setOnClickListener(v -> action.run());
+        return out;
+    }
+    private void draw() {
+        final boolean inList = (demo || signedIn()) && selected == null;
+        int previousY = inList && scroll != null && scroll.getTag() == Boolean.TRUE ? scroll.getScrollY() : 0;
+        scroll = new ScrollView(this); scroll.setTag(inList); scroll.setFillViewport(true); scroll.setBackgroundColor(BKG);
+        scroll.setClipToPadding(false);
+        if (Build.VERSION.SDK_INT >= 35) {
+            scroll.setOnApplyWindowInsetsListener((v, window) -> {
+                android.graphics.Insets e = window.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(e.left, e.top, e.right, e.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(17), dp(18), dp(24));
+        scroll.addView(panel);
+        setContentView(scroll);
+        put(panel, "EL POLLO FIESTERO", 13, BRAND, true, 0).setLetterSpacing(.10f);
+        if (!demo && !signedIn()) { home(); return; }
+        put(panel, selected == null ? "Bandeja de reparto" : "Detalle de reparto", 30, INK, true, 3);
+        put(panel, demo ? "DEMO · Datos ficticios" : syncMessage, 14, demo ? BRAND : (live ? READY : SUB), true, 7);
+        Delivery item = selected == null ? null : find(selected);
+        if (item == null) showList(); else showDetail(item);
+        if (previousY > 0) {
+            ScrollView target = scroll;
+            target.post(() -> target.scrollTo(0, previousY));
+        }
+    }
+    private void home() {
+        put(panel, "Repartidor", 34, INK, true, 5);
+        put(panel, "Consulta qué pedidos llevar y cuánto queda por cobrar, sin llamar a caja.", 17, SUB, false, 7);
+        if (auth == null) {
+            put(panel, "Esta versión no está conectada a la caja. Puedes explorar la bandeja sin internet.", 15, SUB, false, 18);
+        } else {
+            put(panel, "Acceso de repartidor", 20, INK, true, 22);
+            emailBox = field("Correo", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            EditText secret = field("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            TextView error = put(panel, loginError, 14, BRAND, true, 5);
+            Button sign = button("Iniciar sesión", true, () -> {});
+            sign.setOnClickListener(v -> {
+                String email = emailBox.getText().toString().trim(), pass = secret.getText().toString();
+                if (email.isEmpty() || pass.isEmpty()) { error.setText("Escribe tu correo y contraseña."); return; }
+                sign.setEnabled(false);
+                error.setText("Conectando…");
+                auth.signInWithEmailAndPassword(email,pass).addOnCompleteListener(this, task -> {
+                    sign.setEnabled(true);
+                    secret.setText("");
+                    if (!task.isSuccessful()) { loginError = "No se pudo iniciar sesión. Revisa los datos o la conexión."; error.setText(loginError); return; }
+                    loginError = "";
+                    getSystemService(InputMethodManager.class).hideSoftInputFromWindow(secret.getWindowToken(), 0);
+                    listen();
+                });
+            });
+            add(panel, sign, 10);
+        }
+        add(panel, button("Probar con pedidos ficticios", auth == null, this::startDemo), 18);
+    }
+    private EditText field(String label, int input) {
+        put(panel, label, 14, INK, true, 8);
+        EditText out = new EditText(this); out.setSingleLine(); out.setInputType(input); out.setHint(label); out.setTextSize(16);
+        out.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        add(panel, out, 0); return out;
+    }
+    private void showList() {
+        LinearLayout filters = new LinearLayout(this);
+        int ready = 0;
+        for (Delivery row : rows) if (row.status() == Delivery.Status.READY) ready++;
+        for (int i = 0; i < 3; i++) {
+            Delivery.Status which = i == 0 ? null : i == 1 ? Delivery.Status.READY : Delivery.Status.PREPARING;
+            String title = i == 0 ? "Todos · " + rows.size() : i == 1 ? "Listos · " + ready : "En prep. · " + (rows.size() - ready);
+            Button action = button(title, which == filter, () -> {
+                filter = which; scroll.scrollTo(0, 0); draw();
+            });
+            action.setSelected(which == filter);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) p.leftMargin = dp(5);
+            filters.addView(action,p);
+        }
+        add(panel, filters, 16);
+        boolean any = false;
+        for (Delivery row : rows) {
+            if (filter != null && filter != row.status()) continue;
+            any = true;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(ripple(PAPER, BORDER));
+            card.setPadding(dp(16),dp(13),dp(16),dp(13));
+            card.setOnClickListener(v -> { selected = row.id(); draw(); });
+            card.setFocusable(true);
+            boolean isReady = row.status() == Delivery.Status.READY;
+            TextView label = put(card, row.status().label, 14, isReady ? READY : BRAND, true, 0);
+            if (isReady) { label.setBackground(shape(LIGHT_GREEN, 8, 0)); label.setPadding(dp(8),dp(3),dp(8),dp(3)); }
+            put(card, "Folio " + row.folio(), 23, INK, true, 5);
+            put(card, fallback(row.colonia(), "Colonia sin capturar"), 16, SUB, false, 3);
+            put(card, row.payment(), 16, INK, true, 6);
+            add(panel, card, 10);
+        }
+        if (!any) put(panel, demo || live ? "No hay pedidos en esta vista." : "No hay pedidos confirmados para mostrar.", 16, SUB, false, 20);
+        if (!demo) add(panel, button("Actualizar bandeja", false, this::listen), 18);
+        add(panel, button(demo ? "Salir de la demo" : "Cerrar sesión", false, this::leave), 12);
+    }
+    private String fallback(String value, String empty) { return value.isEmpty() ? empty : value; }
+    private void showDetail(Delivery row) {
+        add(panel, button("Volver a pedidos", false, () -> { selected = null; draw(); }), 13);
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(dp(16),dp(14),dp(16),dp(16));
+        info.setBackground(shape(PAPER, 18, BORDER));
+        put(info, "Folio " + row.folio(), 26, INK, true, 0);
+        put(info, row.status().label, 16, row.status() == Delivery.Status.READY ? READY : BRAND, true, 4);
+        put(info, "COLONIA", 12, SUB, true, 16);
+        put(info, fallback(row.colonia(), "Colonia sin capturar"), 18, INK, true, 2);
+        put(info, "DOMICILIO", 12, SUB, true, 16);
+        put(info, fallback(row.direccion(), "Sin domicilio capturado · consulta a caja"), 18, INK, false, 2);
+        put(info, "REFERENCIAS", 12, SUB, true, 16);
+        put(info, fallback(row.referencias(), "Sin referencias"), 17, INK, false, 2);
+        put(info, row.payment(), 19, READY, true, 18);
+        add(panel, info, 12);
+    }
+}
