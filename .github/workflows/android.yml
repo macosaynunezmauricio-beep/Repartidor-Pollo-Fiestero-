@@ -18,7 +18,7 @@ jobs:
         run: |
           javac -encoding UTF-8 -d /tmp/repartidor-tests app/src/main/java/mx/pollofiestero/repartidor/Delivery.java test/DeliveryTest.java
           java -cp /tmp/repartidor-tests mx.pollofiestero.repartidor.DeliveryTest
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
       - run: gradle --no-daemon :app:assembleDebug
       - name: Preparar emulador
         run: |
