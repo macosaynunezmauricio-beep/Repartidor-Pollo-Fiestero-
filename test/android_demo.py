@@ -6,9 +6,15 @@ PACKAGE = 'mx.pollofiestero.repartidor'
 def adb(*a):
     return p.check_output(['adb', *a], text=True)
 def find(text=None, missing=None):
-    for _ in range(20):
-        adb('shell','uiautomator','dump','/sdcard/repartidor-ui.xml')
-        rows = ET.fromstring(adb('shell','cat','/sdcard/repartidor-ui.xml')).iter('node')
+    nodes = {}
+    for _ in range(24):
+        try:
+            adb('shell','rm','-f','/sdcard/repartidor-ui.xml')
+            adb('shell','uiautomator','dump','/sdcard/repartidor-ui.xml')
+            rows = ET.fromstring(adb('shell','cat','/sdcard/repartidor-ui.xml')).iter('node')
+        except (p.CalledProcessError, ET.ParseError):
+            time.sleep(.5)
+            continue
         nodes = {n.get('text'): n for n in rows if n.get('text')}
         if (text is None or text in nodes) and (missing is None or missing not in nodes):
             return nodes.get(text)
@@ -22,7 +28,7 @@ def tap(text):
 adb('install','-r','app/build/outputs/apk/debug/app-debug.apk')
 adb('shell','wm','size','1080x2160')
 adb('shell','wm','density','420')
-adb('shell','am','start','-n',PACKAGE+'/.MainActivity')
+adb('shell','am','start','-W','-n',PACKAGE+'/.MainActivity')
 tap('Probar con pedidos ficticios')
 find('DEMO · Datos ficticios')
 find('Folio 0007')
