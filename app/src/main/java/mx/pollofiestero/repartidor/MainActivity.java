@@ -346,7 +346,7 @@ public final class MainActivity extends Activity {
         }
         showPushCode();
     }
-    @Override public void onRequestPermissionsResult(int request,int[] permissions,int[] results) {
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(request,permissions,results);
         if(request!=110)return;
         if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)showPushCode();
