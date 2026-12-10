@@ -37,7 +37,19 @@ public final class MainActivity extends Activity {
     private static final int BRAND = 0xffa5331a, BORDER = 0xffe4d5c7, READY = 0xff245a37, LIGHT_GREEN = 0xffe4f2dd;
     private FirebaseAuth auth;
     private FirebaseFirestore db;
-    private ListenerRegistration listener;
+    private ListenerRegistration listener, todayListener;
+    private final android.os.Handler clock=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable dayCheck=new Runnable() {
+        @Override public void run() {
+            if(!showToday||!active)return;
+            String now=DeliveredToday.day(System.currentTimeMillis());
+            if(!now.equals(todayDay)) openToday();
+            else clock.postDelayed(this,30_000);
+        }
+    };
+    private boolean showToday, todayLive;
+    private String todayDay="", todayMessage="";
+    private final List<DeliveredToday> completed = new ArrayList<>();
     private final List<Delivery> rows = new ArrayList<>();
     private LinearLayout panel;
     private ScrollView scroll;
@@ -59,20 +71,24 @@ public final class MainActivity extends Activity {
         }
         demo = state != null && state.getBoolean("demo");
         if (demo) rows.addAll(Delivery.demo(System.currentTimeMillis()));
+        showToday = state != null && state.getBoolean("showToday") && (demo || signedIn());
         draw();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putBoolean("demo", demo);
+        out.putBoolean("showToday", showToday);
         super.onSaveInstanceState(out);
     }
     @Override protected void onStart() {
         super.onStart();
         active = true;
         if (!demo && signedIn()) listen();
+        if (showToday) openToday();
     }
     @Override protected void onStop() {
         active = false;
         stopListening();
+        stopToday();
         super.onStop();
     }
     private boolean signedIn() { return auth != null && auth.getCurrentUser() != null; }
@@ -85,7 +101,7 @@ public final class MainActivity extends Activity {
         currentUid = uid;
         live = false;
         syncMessage = rows.isEmpty() ? "Conectando con caja…" : "Reconectando · verifica antes de salir";
-        draw();
+        if(!showToday) draw();
         listener = db.collection("reparto")
             .whereEqualTo("riderUid", uid)
             .whereIn("estado", Arrays.asList("preparando", "listo"))
@@ -94,7 +110,7 @@ public final class MainActivity extends Activity {
                 if (error != null || snap == null) {
                     rows.clear(); selected = null; live = false;
                     syncMessage = "No se pudo verificar la bandeja. Revisa la conexión o el acceso.";
-                    draw(); return;
+                    if(!showToday) draw(); return;
                 }
                 live = !snap.getMetadata().isFromCache();
                 rows.clear();
@@ -105,26 +121,66 @@ public final class MainActivity extends Activity {
                 rows.sort(Delivery.ORDER);
                 if (selected != null && find(selected) == null) selected = null;
                 syncMessage = live ? "Conectado con caja" : "Sin confirmar con caja · los datos pueden estar desactualizados";
-                draw();
+                if(!showToday) draw();
             });
+    }
+    private void stopToday() {
+        if(todayListener!=null){todayListener.remove();todayListener=null;}
+        clock.removeCallbacks(dayCheck);
+    }
+    private void leaveToday(){
+        stopToday();showToday=false;completed.clear();scroll.scrollTo(0,0);draw();
+    }
+    private void openToday(){
+        if(!demo&&!signedIn())return;
+        stopToday(); showToday=true; selected=null; todayLive=false; completed.clear();
+        final long now=System.currentTimeMillis();
+        final String day=DeliveredToday.day(now); todayDay=day;
+        if(demo){
+            long earlier=Math.max(now-15*60_000,java.time.LocalDate.parse(day).atStartOfDay(DeliveredToday.ZONE).toInstant().toEpochMilli());
+            completed.add(new DeliveredToday("0005",now,2000,0));
+            completed.add(new DeliveredToday("0004",earlier,2500,18000));
+            todayLive=true;
+        }else{
+            todayMessage="Consultando entregas de hoy…";
+            String uid=auth.getCurrentUser().getUid();
+            todayListener=db.collection("resumenPiloto").document(uid).collection("entregas")
+                .whereEqualTo("dia",day).addSnapshotListener(MetadataChanges.INCLUDE,(snap,error)->{
+                    if(!active||!showToday||demo||!signedIn()||!uid.equals(auth.getCurrentUser().getUid())||!day.equals(todayDay))return;
+                    if(error!=null||snap==null){
+                        completed.clear();todayLive=false;todayMessage="No se pudo confirmar el resumen. Intenta actualizarlo.";draw();return;
+                    }
+                    todayLive=!snap.getMetadata().isFromCache(); completed.clear();
+                    for(DocumentSnapshot doc:snap.getDocuments()){
+                        DeliveredToday entry=DeliveredToday.parse(doc.getData(),day);
+                        if(entry!=null)completed.add(entry);
+                    }
+                    completed.sort(DeliveredToday.RECENT);
+                    todayMessage=todayLive?"Actualizado · hora de Mérida":"Sin confirmar · puede estar desactualizado";
+                    draw();
+                });
+        }
+        clock.postDelayed(dayCheck,30_000);
+        draw();
     }
     private Delivery find(String id) {
         for (Delivery row : rows) if (row.id().equals(id)) return row;
         return null;
     }
     private void leave() {
-        stopListening();
+        stopListening(); stopToday(); showToday=false; completed.clear();
         if (!demo && signedIn()) auth.signOut();
         rows.clear(); selected = null; filter = null; loginError = ""; demo = false; currentUid = null;
         draw();
     }
     private void startDemo() {
-        stopListening(); demo = true; selected = null; filter = null;
+        stopListening(); stopToday(); showToday=false; completed.clear(); demo = true; selected = null; filter = null;
         rows.clear(); rows.addAll(Delivery.demo(System.currentTimeMillis()));
         draw();
     }
     @Override public void onBackPressed() {
-        if (selected != null) { selected = null; draw(); }
+        if (showToday) { leaveToday(); }
+        else if (selected != null) { selected = null; draw(); }
         else if (demo) leave();
         else super.onBackPressed();
     }
@@ -185,24 +241,55 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         put(panel, "EL POLLO FIESTERO", 13, BRAND, true, 0).setLetterSpacing(.10f);
         if (!demo && !signedIn()) { home(); return; }
-        put(panel, selected == null ? "Bandeja de reparto" : "Detalle de reparto", 30, INK, true, 3);
+        put(panel, showToday ? "Entregas de hoy" : (selected == null ? "Bandeja de reparto" : "Detalle de reparto"), 30, INK, true, 3);
+        if(showToday){
+            showTodayPanel();
+            allowSafeCapture();
+            return;
+        }
         put(panel, demo ? "DEMO · Datos ficticios" : syncMessage, 14, demo ? BRAND : (live ? READY : SUB), true, 7);
         Delivery item = selected == null ? null : find(selected);
         if (item == null) showList(); else showDetail(item);
         // Real addresses and sign-in remain protected. Wait until the safe view draws
         // before removing the flag, so a screenshot cannot contain the previous detail.
-        if (captureAllowed) {
-            ScrollView safe = scroll;
-            safe.postOnAnimation(() -> safe.postOnAnimation(() -> {
-                if (scroll == safe && (demo || (signedIn() && selected == null))) {
-                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-                }
-            }));
-        }
+        if (captureAllowed) allowSafeCapture();
         if (previousY > 0) {
             ScrollView target = scroll;
             target.post(() -> target.scrollTo(0, previousY));
         }
+    }
+    private void allowSafeCapture(){
+        ScrollView safe = scroll;
+        safe.postOnAnimation(() -> safe.postOnAnimation(() -> {
+            if (scroll == safe && (demo || (signedIn() && selected == null))) {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+        }));
+    }
+    private void showTodayPanel(){
+        put(panel, (demo?"DEMO · ":"PILOTO · ")+todayDay+" · Mérida",14,BRAND,true,8);
+        add(panel,button("Volver a pedidos",false,this::leaveToday),10);
+        if(!demo)put(panel,todayMessage,14,todayLive?READY:SUB,true,9);
+        if(todayLive||!completed.isEmpty()){
+            long fee=0;
+            for(DeliveredToday row:completed)fee+=row.fee();
+            int count=completed.size();
+            put(panel,count+(count==1?" pedido entregado":" pedidos entregados"),18,INK,true,16);
+            put(panel,DeliveredToday.money(fee)+" en comisiones de envío",23,READY,true,4);
+            put(panel,"Suma las tarifas de entrega; no es el dinero de las ventas ni una liquidación de Caja.",14,SUB,false,5);
+        }
+        for(DeliveredToday row:completed){
+            LinearLayout card=new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(shape(PAPER,15,BORDER));
+            card.setPadding(dp(14),dp(12),dp(14),dp(12));
+            put(card,"Folio "+row.folio()+" · "+row.hour(),18,INK,true,0);
+            put(card,"Comisión "+DeliveredToday.money(row.fee()),16,READY,true,5);
+            put(card,row.due()==0?"Sin saldo por cobrar":"Por cobrar en Caja: "+DeliveredToday.money(row.due()),14,SUB,false,4);
+            add(panel,card,9);
+        }
+        if(todayLive&&completed.isEmpty())put(panel,"Todavía no hay entregas de esta prueba para hoy.",15,SUB,false,13);
+        if(!demo)add(panel,button("Actualizar resumen",false,this::openToday),14);
     }
     private void home() {
         put(panel, "Repartidor", 34, INK, true, 5);
@@ -240,6 +327,7 @@ public final class MainActivity extends Activity {
         add(panel, out, 0); return out;
     }
     private void showList() {
+        add(panel,button("Hoy · Entregas y comisiones",false,this::openToday),10);
         LinearLayout filters = new LinearLayout(this);
         int ready = 0;
         for (Delivery row : rows) if (row.status() == Delivery.Status.READY) ready++;
