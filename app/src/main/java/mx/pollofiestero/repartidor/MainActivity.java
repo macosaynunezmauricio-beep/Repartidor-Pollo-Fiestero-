@@ -1,6 +1,10 @@
 package mx.pollofiestero.repartidor;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.widget.Toast;
 import android.os.Build;
 import android.os.Bundle;
 import android.content.res.ColorStateList;
@@ -62,6 +66,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        DeliveryPushService.createChannel(this);
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         if (!FirebaseApp.getApps(this).isEmpty()) {
             auth = FirebaseAuth.getInstance();
@@ -169,7 +174,13 @@ public final class MainActivity extends Activity {
     }
     private void leave() {
         stopListening(); stopToday(); showToday=false; completed.clear();
-        if (!demo && signedIn()) auth.signOut();
+        if (!demo && signedIn()) {
+            DeliveryPushService.clearConsent(this);
+            com.google.firebase.messaging.FirebaseMessaging messaging=com.google.firebase.messaging.FirebaseMessaging.getInstance();
+            messaging.setAutoInitEnabled(false);
+            messaging.deleteToken();
+            auth.signOut();
+        }
         rows.clear(); selected = null; filter = null; loginError = ""; demo = false; currentUid = null;
         draw();
     }
@@ -326,6 +337,52 @@ public final class MainActivity extends Activity {
         out.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         add(panel, out, 0); return out;
     }
+    private void askPush(){
+        if(demo||!signedIn())return;
+        if(Build.VERSION.SDK_INT>=33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},110);
+            return;
+        }
+        showPushCode();
+    }
+    @Override public void onRequestPermissionsResult(int request,int[] permissions,int[] results) {
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request!=110)return;
+        if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)showPushCode();
+        else Toast.makeText(this,"Puedes permitir avisos en Ajustes de Android.",Toast.LENGTH_LONG).show();
+    }
+    private void showPushCode(){
+        if(demo||!signedIn())return;
+        if(!DeliveryPushService.mayNotify(this)){
+            Toast.makeText(this,"Los avisos están desactivados en Ajustes de Android.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        String uid=auth.getCurrentUser().getUid();
+        DeliveryPushService.saveConsent(this,uid);
+        com.google.firebase.messaging.FirebaseMessaging messaging=com.google.firebase.messaging.FirebaseMessaging.getInstance();
+        messaging.setAutoInitEnabled(true);
+        messaging.getToken().addOnCompleteListener(this,task->{
+            if(!active||demo||!signedIn()||!uid.equals(auth.getCurrentUser().getUid()))return;
+            if(!task.isSuccessful()||task.getResult()==null||task.getResult().trim().isEmpty()){
+                Toast.makeText(this,"No pudimos preparar el aviso. Revisa internet y vuelve a intentar.",Toast.LENGTH_LONG).show();
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("Avisos push de prueba")
+              .setMessage("Ya permitiste avisos en este teléfono. Copia el código para mandarte un aviso de prueba. Los pedidos todavía no disparan avisos automáticos.")
+              .setPositiveButton("Copiar código de prueba",(dialog,which)->{
+                ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+                ClipData clip=ClipData.newPlainText("Código de aviso de prueba",task.getResult());
+                if(Build.VERSION.SDK_INT>=33){
+                    android.os.PersistableBundle extra=new android.os.PersistableBundle();
+                    extra.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+                    clip.getDescription().setExtras(extra);
+                }
+                clipboard.setPrimaryClip(clip);
+                Toast.makeText(this,"Código copiado",Toast.LENGTH_SHORT).show();
+              }).setNegativeButton("Cerrar",null).show();
+        });
+    }
     private void showList() {
         add(panel,button("Hoy · Entregas y comisiones",false,this::openToday),10);
         LinearLayout filters = new LinearLayout(this);
@@ -362,7 +419,10 @@ public final class MainActivity extends Activity {
             add(panel, card, 10);
         }
         if (!any) put(panel, demo || live ? "No hay pedidos en esta vista." : "No hay pedidos confirmados para mostrar.", 16, SUB, false, 20);
-        if (!demo) add(panel, button("Actualizar bandeja", false, this::listen), 18);
+        if (!demo) {
+            add(panel, button("Actualizar bandeja", false, this::listen), 18);
+            add(panel, button("Avisos push de prueba", false, this::askPush), 8);
+        }
         add(panel, button(demo ? "Salir de la demo" : "Cerrar sesión", false, this::leave), 12);
     }
     private String fallback(String value, String empty) { return value.isEmpty() ? empty : value; }
