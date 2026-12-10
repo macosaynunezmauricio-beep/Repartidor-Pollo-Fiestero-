@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         if (!FirebaseApp.getApps(this).isEmpty()) {
             auth = FirebaseAuth.getInstance();
             db = FirebaseFirestore.getInstance();
@@ -165,6 +166,8 @@ public final class MainActivity extends Activity {
     }
     private void draw() {
         final boolean inList = (demo || signedIn()) && selected == null;
+        final boolean captureAllowed = demo || inList;
+        if (!captureAllowed) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         int previousY = inList && scroll != null && scroll.getTag() == Boolean.TRUE ? scroll.getScrollY() : 0;
         scroll = new ScrollView(this); scroll.setTag(inList); scroll.setFillViewport(true); scroll.setBackgroundColor(BKG);
         scroll.setClipToPadding(false);
@@ -186,6 +189,16 @@ public final class MainActivity extends Activity {
         put(panel, demo ? "DEMO · Datos ficticios" : syncMessage, 14, demo ? BRAND : (live ? READY : SUB), true, 7);
         Delivery item = selected == null ? null : find(selected);
         if (item == null) showList(); else showDetail(item);
+        // Real addresses and sign-in remain protected. Wait until the safe view draws
+        // before removing the flag, so a screenshot cannot contain the previous detail.
+        if (captureAllowed) {
+            ScrollView safe = scroll;
+            safe.postOnAnimation(() -> safe.postOnAnimation(() -> {
+                if (scroll == safe && (demo || (signedIn() && selected == null))) {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            }));
+        }
         if (previousY > 0) {
             ScrollView target = scroll;
             target.post(() -> target.scrollTo(0, previousY));
