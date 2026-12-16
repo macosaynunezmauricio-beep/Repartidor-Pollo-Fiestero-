@@ -18,6 +18,8 @@ jobs:
         run: |
           javac -encoding UTF-8 -d /tmp/repartidor-tests app/src/main/java/mx/pollofiestero/repartidor/Delivery.java test/DeliveryTest.java
           java -cp /tmp/repartidor-tests mx.pollofiestero.repartidor.DeliveryTest
+          javac -encoding UTF-8 -d /tmp/avisos-test app/src/main/java/mx/pollofiestero/repartidor/PushNotice.java test/PushNoticeTest.java
+          java -cp /tmp/avisos-test mx.pollofiestero.repartidor.PushNoticeTest
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"'
       - run: gradle --no-daemon :app:assembleDebug
       - name: Preparar emulador

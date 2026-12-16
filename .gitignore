@@ -5,3 +5,5 @@ app/google-services.json
 **/*service-account*.json
 *.jks
 *.keystore
+
+/app/src/main/assets/repartidor-config.json

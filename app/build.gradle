@@ -14,8 +14,8 @@ android {
         applicationId 'mx.pollofiestero.repartidor'
         minSdk 26
         targetSdk 36
-        versionCode 3
-        versionName '0.2.1-push-piloto'
+        versionCode 4
+        versionName '0.2.2-canales-de-reparto'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

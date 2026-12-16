@@ -57,7 +57,29 @@ public final class MainActivity extends Activity {
     private final List<Delivery> rows = new ArrayList<>();
     private LinearLayout panel;
     private ScrollView scroll;
-    private boolean demo, active, live;
+    private boolean demo, active, live, operativo;
+    private long watchEpoch, todayEpoch;
+    private android.content.SharedPreferences channelPrefs(){return getSharedPreferences("canal_reparto",MODE_PRIVATE);}
+    private void switchChannel(){
+        if(!signedIn()||demo)return;
+        if(operativo){applyChannel(false);return;}
+        String uid=auth.getCurrentUser().getUid();
+        db.collection("repartidoresOperativos").document(uid).get(com.google.firebase.firestore.Source.SERVER)
+          .addOnCompleteListener(this,t->{
+             if(!active||demo||!signedIn()||!uid.equals(auth.getCurrentUser().getUid()))return;
+             if(t.isSuccessful()&&t.getResult().exists()&&Boolean.TRUE.equals(t.getResult().getBoolean("enabled")))applyChannel(true);
+             else new AlertDialog.Builder(this).setTitle("Reparto real aún no habilitado")
+                .setMessage("La bandeja de prueba sigue disponible. La caja real no se mezclará con ella.")
+                .setPositiveButton("Cerrar",null).show();
+          });
+    }
+    private void applyChannel(boolean real){
+       stopListening();stopToday();operativo=real;rows.clear();completed.clear();selected=null;filter=null;
+       live=false;showToday=false;
+       channelPrefs().edit().putString("operativoUid",real?auth.getCurrentUser().getUid():null).apply();
+       getSystemService(android.app.NotificationManager.class).cancelAll();
+       listen();
+    }
     private String selected;
     private Delivery.Status filter;
     private String syncMessage = "", currentUid, loginError = "";
@@ -74,6 +96,7 @@ public final class MainActivity extends Activity {
             db.setFirestoreSettings(new FirebaseFirestoreSettings.Builder()
                 .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build());
         }
+        operativo=signedIn()&&auth.getCurrentUser().getUid().equals(channelPrefs().getString("operativoUid",null));
         demo = state != null && state.getBoolean("demo");
         if (demo) rows.addAll(Delivery.demo(System.currentTimeMillis()));
         showToday = state != null && state.getBoolean("showToday") && (demo || signedIn());
@@ -97,7 +120,7 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
     private boolean signedIn() { return auth != null && auth.getCurrentUser() != null; }
-    private void stopListening() { if (listener != null) { listener.remove(); listener = null; } }
+    private void stopListening() { watchEpoch++; if (listener != null) { listener.remove(); listener = null; } }
     private void listen() {
         if (demo || !signedIn() || !active) return;
         stopListening();
@@ -107,11 +130,13 @@ public final class MainActivity extends Activity {
         live = false;
         syncMessage = rows.isEmpty() ? "Conectando con caja…" : "Reconectando · verifica antes de salir";
         if(!showToday) draw();
-        listener = db.collection("reparto")
+        final boolean real=operativo;
+        final long epoch=watchEpoch;
+        listener = db.collection(real?"repartoOperativo":"reparto")
             .whereEqualTo("riderUid", uid)
             .whereIn("estado", Arrays.asList("preparando", "listo"))
             .addSnapshotListener(MetadataChanges.INCLUDE, (snap, error) -> {
-                if (!active || demo || !signedIn() || !uid.equals(auth.getCurrentUser().getUid())) return;
+                if (!active || demo || !signedIn() || epoch!=watchEpoch || real!=operativo || !uid.equals(auth.getCurrentUser().getUid())) return;
                 if (error != null || snap == null) {
                     rows.clear(); selected = null; live = false;
                     syncMessage = "No se pudo verificar la bandeja. Revisa la conexión o el acceso.";
@@ -120,6 +145,7 @@ public final class MainActivity extends Activity {
                 live = !snap.getMetadata().isFromCache();
                 rows.clear();
                 for (DocumentSnapshot doc : snap.getDocuments()) {
+                    if(real&&(!live||!doc.getId().startsWith("caja-operativa-")))continue;
                     Delivery delivery = Delivery.parse(doc.getId(), doc.getData());
                     if (delivery != null) rows.add(delivery);
                 }
@@ -130,6 +156,7 @@ public final class MainActivity extends Activity {
             });
     }
     private void stopToday() {
+        todayEpoch++;
         if(todayListener!=null){todayListener.remove();todayListener=null;}
         clock.removeCallbacks(dayCheck);
     }
@@ -149,14 +176,17 @@ public final class MainActivity extends Activity {
         }else{
             todayMessage="Consultando entregas de hoy…";
             String uid=auth.getCurrentUser().getUid();
-            todayListener=db.collection("resumenPiloto").document(uid).collection("entregas")
+            final boolean real=operativo;
+            final long epoch=todayEpoch;
+            todayListener=db.collection(real?"resumenOperativo":"resumenPiloto").document(uid).collection("entregas")
                 .whereEqualTo("dia",day).addSnapshotListener(MetadataChanges.INCLUDE,(snap,error)->{
-                    if(!active||!showToday||demo||!signedIn()||!uid.equals(auth.getCurrentUser().getUid())||!day.equals(todayDay))return;
+                    if(!active||!showToday||demo||!signedIn()||epoch!=todayEpoch||real!=operativo||!uid.equals(auth.getCurrentUser().getUid())||!day.equals(todayDay))return;
                     if(error!=null||snap==null){
                         completed.clear();todayLive=false;todayMessage="No se pudo confirmar el resumen. Intenta actualizarlo.";draw();return;
                     }
                     todayLive=!snap.getMetadata().isFromCache(); completed.clear();
                     for(DocumentSnapshot doc:snap.getDocuments()){
+                        if(real&&!todayLive)continue;
                         DeliveredToday entry=DeliveredToday.parse(doc.getData(),day);
                         if(entry!=null)completed.add(entry);
                     }
@@ -176,6 +206,8 @@ public final class MainActivity extends Activity {
         stopListening(); stopToday(); showToday=false; completed.clear();
         if (!demo && signedIn()) {
             DeliveryPushService.clearConsent(this);
+            channelPrefs().edit().remove("operativoUid").apply();
+            operativo=false;
             com.google.firebase.messaging.FirebaseMessaging messaging=com.google.firebase.messaging.FirebaseMessaging.getInstance();
             messaging.setAutoInitEnabled(false);
             messaging.deleteToken();
@@ -253,6 +285,7 @@ public final class MainActivity extends Activity {
         put(panel, "EL POLLO FIESTERO", 13, BRAND, true, 0).setLetterSpacing(.10f);
         if (!demo && !signedIn()) { home(); return; }
         put(panel, showToday ? "Entregas de hoy" : (selected == null ? "Bandeja de reparto" : "Detalle de reparto"), 30, INK, true, 3);
+        if(!demo)put(panel,operativo?"REPARTO REAL":"PILOTO · PEDIDOS FICTICIOS",13,BRAND,true,5);
         if(showToday){
             showTodayPanel();
             allowSafeCapture();
@@ -369,7 +402,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             new AlertDialog.Builder(this).setTitle("Avisos push de prueba")
-              .setMessage("Ya permitiste avisos en este teléfono. Copia el código para mandarte un aviso de prueba. Los pedidos todavía no disparan avisos automáticos.")
+              .setMessage("Los avisos están permitidos para esta sesión. Solo necesitas el código si vas a vincular el envío en el servidor.")
               .setPositiveButton("Copiar código de prueba",(dialog,which)->{
                 ClipboardManager clipboard=getSystemService(ClipboardManager.class);
                 ClipData clip=ClipData.newPlainText("Código de aviso de prueba",task.getResult());
@@ -421,7 +454,8 @@ public final class MainActivity extends Activity {
         if (!any) put(panel, demo || live ? "No hay pedidos en esta vista." : "No hay pedidos confirmados para mostrar.", 16, SUB, false, 20);
         if (!demo) {
             add(panel, button("Actualizar bandeja", false, this::listen), 18);
-            add(panel, button("Avisos push de prueba", false, this::askPush), 8);
+            add(panel, button(operativo?"Cambiar al piloto":"Abrir reparto real", false, this::switchChannel), 8);
+            add(panel, button(operativo?"Permitir avisos de reparto":"Avisos push de prueba", false, this::askPush), 8);
         }
         add(panel, button(demo ? "Salir de la demo" : "Cerrar sesión", false, this::leave), 12);
     }

@@ -41,8 +41,9 @@ public final class DeliveryPushService extends FirebaseMessagingService {
         var user=FirebaseAuth.getInstance().getCurrentUser();
         SharedPreferences prefs=getSharedPreferences(PREFS,MODE_PRIVATE);
         if(user==null||!user.getUid().equals(prefs.getString("consentUid",null)))return;
-        PushNotice notice=PushNotice.fromData(msg.getData(),user.getUid());
-        if(notice==null&&msg.getNotification()!=null&&PushNotice.TEST_TITLE.equals(msg.getNotification().getTitle())){
+        boolean operativo=user.getUid().equals(getSharedPreferences("canal_reparto",MODE_PRIVATE).getString("operativoUid",null));
+        PushNotice notice=PushNotice.fromData(msg.getData(),user.getUid(),operativo);
+        if(!operativo&&notice==null&&msg.getNotification()!=null&&PushNotice.TEST_TITLE.equals(msg.getNotification().getTitle())){
             notice=new PushNotice("prueba:"+msg.getMessageId(),PushNotice.TEST_TITLE,"Repartidor recibió el aviso.");
         }
         if(notice==null)return;
