@@ -13,6 +13,27 @@ public class DeliveryTest {
         check(Delivery.parse("id", Map.of("estado","listo","folio","   ")) == null);
         check(Delivery.parse("id", Map.of("estado","listo","folio","0010","cobrarCentavos",-1L)).cents() == null);
         check(Delivery.parse("id", Map.of("estado","listo","folio","0010","cobrarCentavos",1000.7)).cents() == null);
-        System.out.println("Bandeja, estados y montos: OK");
+        String id = "caja-operativa-12345678";
+        String phone = "\nTeléfono de entrega · 9990000001";
+        var pending = Delivery.parse(id, Map.of("folio","0022","estado","preparando",
+            "direccion","Dirección pendiente · Espera a Caja" + phone));
+        check(pending.missingAddress() && !pending.kitchenReady() && pending.status()==Delivery.Status.PREPARING);
+        check(pending.phone().equals("9990000001") && pending.address().isEmpty());
+        var readyInKitchen = Delivery.parse(id, Map.of("folio","0022","estado","preparando",
+            "direccion","Listo en cocina · Dirección pendiente" + phone));
+        check(readyInKitchen.kitchenReady() && readyInKitchen.missingAddress());
+        check(readyInKitchen.dispatchLabel().contains("Dirección pendiente"));
+        check(Delivery.ORDER.compare(readyInKitchen,pending)<0);
+        var available = Delivery.parse(id, Map.of("folio","0022","estado","listo",
+            "direccion","Calle de prueba" + phone));
+        check(available.status()==Delivery.Status.READY && available.address().equals("Calle de prueba"));
+        check(available.dispatchLabel().equals("Listo para recoger"));
+        check(available.phone().equals("9990000001") && !available.toString().contains("9990000001"));
+        check(Delivery.ORDER.compare(available,readyInKitchen)<0);
+        check(Delivery.parse(id,Map.of("estado","listo","folio","0022","direccion","")).status()==Delivery.Status.PREPARING);
+        check(Delivery.parse(id,Map.of("estado","listo","folio","0022","direccion","Calle"+phone+"#")).phone().isEmpty());
+        check(Delivery.parse("caja-piloto-12345678",Map.of("estado","listo","folio","0022","direccion","Calle"+phone)).phone().isEmpty());
+        check(Delivery.parse(id,Map.of("estado","listo","folio","0022","direccion","Calle 1")).phone().isEmpty());
+        System.out.println("Bandeja, dirección pendiente, contacto y cobro verificados.");
     }
 }

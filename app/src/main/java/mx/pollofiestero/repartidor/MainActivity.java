@@ -2,6 +2,9 @@ package mx.pollofiestero.repartidor;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.widget.Toast;
@@ -115,6 +118,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         active = false;
+        if (operativo) {
+            live = false;
+            rows.clear();
+            panel.removeAllViews();
+        }
         stopListening();
         stopToday();
         super.onStop();
@@ -150,7 +158,9 @@ public final class MainActivity extends Activity {
                     if (delivery != null) rows.add(delivery);
                 }
                 rows.sort(Delivery.ORDER);
-                if (selected != null && find(selected) == null) selected = null;
+                // Un resultado local intermedio no debe cerrar el detalle al
+                // volver del marcador. Espera a que la consulta esté confirmada.
+                if (live && selected != null && find(selected) == null) selected = null;
                 syncMessage = live ? "Conectado con caja" : "Sin confirmar con caja · los datos pueden estar desactualizados";
                 if(!showToday) draw();
             });
@@ -444,7 +454,7 @@ public final class MainActivity extends Activity {
             card.setOnClickListener(v -> { selected = row.id(); draw(); });
             card.setFocusable(true);
             boolean isReady = row.status() == Delivery.Status.READY;
-            TextView label = put(card, row.status().label, 14, isReady ? READY : BRAND, true, 0);
+            TextView label = put(card, operativo ? row.dispatchLabel() : row.status().label, 14, isReady ? READY : BRAND, true, 0);
             if (isReady) { label.setBackground(shape(LIGHT_GREEN, 8, 0)); label.setPadding(dp(8),dp(3),dp(8),dp(3)); }
             put(card, "Folio " + row.folio(), 23, INK, true, 5);
             put(card, fallback(row.colonia(), "Colonia sin capturar"), 16, SUB, false, 3);
@@ -460,6 +470,15 @@ public final class MainActivity extends Activity {
         add(panel, button(demo ? "Salir de la demo" : "Cerrar sesión", false, this::leave), 12);
     }
     private String fallback(String value, String empty) { return value.isEmpty() ? empty : value; }
+    private void dialCustomer(Delivery row) {
+        if (!active || !operativo || !live || !signedIn() || demo || find(selected) != row ||
+            !auth.getCurrentUser().getUid().equals(currentUid) || row.phone().isEmpty()) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", row.phone(), null)));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            Toast.makeText(this,"No hay un marcador disponible en este dispositivo.",Toast.LENGTH_SHORT).show();
+        }
+    }
     private void showDetail(Delivery row) {
         add(panel, button("Volver a pedidos", false, () -> { selected = null; draw(); }), 13);
         LinearLayout info = new LinearLayout(this);
@@ -467,11 +486,19 @@ public final class MainActivity extends Activity {
         info.setPadding(dp(16),dp(14),dp(16),dp(16));
         info.setBackground(shape(PAPER, 18, BORDER));
         put(info, "Folio " + row.folio(), 26, INK, true, 0);
-        put(info, row.status().label, 16, row.status() == Delivery.Status.READY ? READY : BRAND, true, 4);
+        put(info, operativo ? row.dispatchLabel() : row.status().label, 16, row.status() == Delivery.Status.READY ? READY : BRAND, true, 4);
         put(info, "COLONIA", 12, SUB, true, 16);
         put(info, fallback(row.colonia(), "Colonia sin capturar"), 18, INK, true, 2);
         put(info, "DOMICILIO", 12, SUB, true, 16);
-        put(info, fallback(row.direccion(), "Sin domicilio capturado · consulta a caja"), 18, INK, false, 2);
+        put(info, operativo ? fallback(row.address(), "Espera la dirección de Caja antes de salir.")
+            : fallback(row.direccion(), "Sin domicilio capturado · consulta a caja"), 18, INK, false, 2);
+        if (operativo && live && !demo) {
+            if (row.phone().isEmpty()) put(info, "Teléfono no registrado", 15, SUB, false, 12);
+            else {
+                put(info, "Teléfono del cliente · " + row.phone(), 17, INK, true, 12);
+                add(info, button("Llamar al cliente", false, () -> dialCustomer(row)), 6);
+            }
+        }
         put(info, "REFERENCIAS", 12, SUB, true, 16);
         put(info, fallback(row.referencias(), "Sin referencias"), 17, INK, false, 2);
         put(info, row.payment(), 19, READY, true, 18);

@@ -9,6 +9,33 @@ import java.util.Map;
 
 record Delivery(String id, String folio, String colonia, String direccion, String referencias,
                 Status status, long created, Long cents) {
+    // Caja 1.4.24 conserva la ficha legible para repartidores 0.2.2.
+    private static final String WAIT = "Dirección pendiente · Espera a Caja";
+    private static final String KITCHEN = "Listo en cocina · Dirección pendiente";
+    private static final String CONTACT = "\nTeléfono de entrega · ";
+    private static String street(String raw) {
+        int line = raw.lastIndexOf(CONTACT);
+        return (line < 0 ? raw : raw.substring(0, line)).trim();
+    }
+    String phone() {
+        int line = direccion.lastIndexOf(CONTACT);
+        if (line < 0 || !id.startsWith("caja-operativa-")) return "";
+        String digits = direccion.substring(line + CONTACT.length());
+        return digits.matches("[0-9]{10}") ? digits : "";
+    }
+    boolean kitchenReady() { return KITCHEN.equals(street(direccion)); }
+    private static boolean pending(String raw) {
+        String text = street(raw);
+        return text.isEmpty() || WAIT.equals(text) || KITCHEN.equals(text);
+    }
+    boolean missingAddress() { return pending(direccion); }
+    String address() { return missingAddress() ? "" : street(direccion); }
+    String dispatchLabel() {
+        if (missingAddress()) return kitchenReady() ? KITCHEN : "En preparación · Dirección pendiente";
+        return status == Status.READY ? "Listo para recoger" : status.label;
+    }
+    // Evitar datos de entrega en registros de depuración.
+    @Override public String toString() { return "Delivery(" + folio + ", " + status + ")"; }
     enum Status {
         READY("Listo"), PREPARING("En preparación");
         final String label;
@@ -25,13 +52,16 @@ record Delivery(String id, String folio, String colonia, String direccion, Strin
         if (status == null || folio.isEmpty() || id.isEmpty()) return null;
         long created = fields.get("creadoMs") instanceof Long n && n > 0 ? n : 0;
         Long cents = fields.get("cobrarCentavos") instanceof Long n && n >= 0 && n <= 100_000_000L ? n : null;
-        return new Delivery(id, folio, text(fields, "colonia"), text(fields, "direccion"),
+        String address = text(fields, "direccion");
+        if (id.startsWith("caja-operativa-") && pending(address)) status = Status.PREPARING;
+        return new Delivery(id, folio, text(fields, "colonia"), address,
                             text(fields, "referencias"), status, created, cents);
     }
     private static String text(Map<String, Object> map, String key) {
         return map.get(key) instanceof String s ? s.trim() : "";
     }
     static final Comparator<Delivery> ORDER = Comparator.comparing(Delivery::status)
+        .thenComparing(d -> !d.kitchenReady())
         .thenComparingLong(d -> d.created > 0 ? d.created : Long.MAX_VALUE)
         .thenComparing(Delivery::id);
     String payment() {

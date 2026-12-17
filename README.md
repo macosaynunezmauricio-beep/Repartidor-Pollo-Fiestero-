@@ -19,3 +19,10 @@ Instala el APK y toca **Probar con pedidos ficticios**. No requiere cuenta, cone
 - `creadoMs`: hora original en milisegundos Unix. `cobrarCentavos`: entero no negativo, o campo omitido si no se confirma cuánto cobrar.
 
 El repartidor solo lee documentos activos propios; la app no cambia estados. Las escrituras de producción deben salir de un publicador autorizado de POS con verificación del rol y reintento sin duplicar folios, nunca con una clave de administración en el APK. Esta versión no instala ese publicador en la POS ni activa notificaciones push. En la primera prueba usa pedidos ficticios; la opción de cobrar no modifica caja.
+
+## Repartidor 0.2.3 y Caja operativa 1.4.24
+
+- Un folio aparece desde que Caja lo guarda con colonia y tarifa. Puede quedar en preparación o listo en cocina con dirección pendiente. Ambos casos siguen en preparación para reparto. Solo se cuenta como listo para recoger cuando Caja confirma cocina y domicilio.
+- El detalle puede incluir el teléfono de entrega. La acción Llamar al cliente abre el marcador de Android sin permiso para llamar. No hay llamada automática. El contacto solo se muestra en un detalle operativo confirmado, nunca en una notificación, historial de comisiones o listado.
+- Para actualizar por etapas, la ficha de entrega sigue siendo legible en 0.2.2. Caja añade al domicilio compartido una línea opcional «Teléfono de entrega · » y diez dígitos. La aplicación reconoce los avisos completos «Dirección pendiente · Espera a Caja» y «Listo en cocina · Dirección pendiente». Al entregar o anular, Caja limpia toda la ficha remota en la misma operación. El repartidor conserva acceso de lectura y Caja confirma la entrega.
+- La compilación pública de CI prueba la demo. Para actualizar el equipo vinculado usa su misma firma (RIDER_DEBUG_STORE) y la configuración de cliente privada en app/src/main/assets/repartidor-config.json. No desinstales la app de operación ni sustituyas la firma para probar.
