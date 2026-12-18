@@ -492,10 +492,28 @@ public final class MainActivity extends Activity {
         getSystemService(ClipboardManager.class).setPrimaryClip(clip);
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show();
     }
-    private void openMaps(Delivery row) {
-        if (!currentDelivery(row) || row.missingAddress()) return;
+    private void editMapSearch(Delivery row) {
+        if (!(currentDelivery(row) || demo) || row.missingAddress()) return;
+        EditText query = new EditText(this);
+        query.setHint("Calle, número y colonia");
+        query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS);
+        query.setMaxLines(3);
+        query.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        query.setText(row.mapQuery().isEmpty() ? row.destination() : row.mapQuery());
+        query.setSelection(query.length());
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+            .setTitle("Revisar búsqueda")
+            .setMessage("Ajusta calle, número y colonia solo para esta búsqueda. El pedido se conserva.")
+            .setView(query)
+            .setNegativeButton("Cancelar",null)
+            .setNeutralButton("Copiar búsqueda",(d,w)->copyText(row,"Búsqueda",query.getText().toString().trim()));
+        if (!demo) dialog.setPositiveButton("Buscar en Maps",(d,w)->openMaps(row,query.getText().toString().trim()));
+        dialog.show();
+    }
+    private void openMaps(Delivery row, String query) {
+        if (!currentDelivery(row) || row.missingAddress() || query.isEmpty()) return;
         Uri search = Uri.parse("https://www.google.com/maps/search/").buildUpon()
-            .appendQueryParameter("api","1").appendQueryParameter("query",row.mapQuery()).build();
+            .appendQueryParameter("api","1").appendQueryParameter("query",query).build();
         try {
             startActivity(new Intent(Intent.ACTION_VIEW,search).setPackage("com.google.android.apps.maps"));
         } catch (ActivityNotFoundException | SecurityException noApp) {
@@ -538,7 +556,17 @@ public final class MainActivity extends Activity {
         put(info, row.payment(), 19, READY, true, 18).setTextIsSelectable(true);
         add(panel, info, 12);
         if ((linked || demo) && !row.missingAddress()) {
-            if (linked) add(panel, button("Abrir en Google Maps", true, () -> openMaps(row)), 10);
+            String target = row.mapQuery();
+            if (linked && !target.isEmpty()) {
+                add(panel,button("Abrir en Google Maps",true,()->openMaps(row,target)),10);
+                LinearLayout preview = new LinearLayout(this);
+                preview.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                preview.addView(text(row.mapPreview(),15,INK,true),new LinearLayout.LayoutParams(0,-2,1));
+                preview.addView(button("Editar búsqueda",false,()->editMapSearch(row)));
+                add(panel,preview,6);
+            } else {
+                add(panel,button("Revisar búsqueda",linked,()->editMapSearch(row)),10);
+            }
             add(panel,button("Copiar dirección",false,()->copyText(row,"Dirección",row.destination())),8);
         }
         if (linked && !row.phone().isEmpty()) {

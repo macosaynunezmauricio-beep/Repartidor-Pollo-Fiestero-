@@ -34,9 +34,10 @@ record Delivery(String id, String folio, String colonia, String direccion, Strin
         return street + (area.isEmpty() || street.toLowerCase(Locale.ROOT).contains(area.toLowerCase(Locale.ROOT))
             ? "" : ", " + area);
     }
+    String mapPreview() { return MapAddress.shortForm(address(),colonia); }
     String mapQuery() {
-        String target = destination();
-        return target.isEmpty() ? "" : target + ", Mérida, Yucatán, México";
+        String target = mapPreview();
+        return target.isEmpty() ? "" : target + ", Mérida, Yucatán";
     }
     boolean kitchenReady() { return KITCHEN.equals(street(direccion)); }
     private static boolean pending(String raw) {

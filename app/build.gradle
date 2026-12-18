@@ -14,8 +14,8 @@ android {
         applicationId 'mx.pollofiestero.repartidor'
         minSdk 26
         targetSdk 36
-        versionCode 6
-        versionName '0.2.4-mapas-y-contacto'
+        versionCode 7
+        versionName '0.2.5-busqueda-mapas'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

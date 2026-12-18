@@ -16,7 +16,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Probar reglas de la bandeja local
         run: |
-          javac -encoding UTF-8 -d /tmp/repartidor-tests app/src/main/java/mx/pollofiestero/repartidor/Delivery.java test/DeliveryTest.java
+          javac -encoding UTF-8 -d /tmp/repartidor-tests app/src/main/java/mx/pollofiestero/repartidor/Delivery.java app/src/main/java/mx/pollofiestero/repartidor/MapAddress.java test/DeliveryTest.java
           java -cp /tmp/repartidor-tests mx.pollofiestero.repartidor.DeliveryTest
           javac -encoding UTF-8 -d /tmp/avisos-test app/src/main/java/mx/pollofiestero/repartidor/PushNotice.java test/PushNoticeTest.java
           java -cp /tmp/avisos-test mx.pollofiestero.repartidor.PushNoticeTest

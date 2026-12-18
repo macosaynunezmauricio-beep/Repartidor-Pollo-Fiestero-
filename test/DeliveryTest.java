@@ -39,7 +39,21 @@ public class DeliveryTest {
             "direccion","Calle 59 #266 x 14  Teléfono de entrega · +52 (999) 000-0002","referencias","Portón azul"));
         check(legacy.phone().equals("9990000002"));
         check(legacy.destination().equals("Calle 59 #266 x 14, Esperanza"));
-        check(legacy.mapQuery().equals(legacy.destination()+", Mérida, Yucatán, México"));
+        check(legacy.mapQuery().equals("Calle 59 266, Esperanza, Mérida, Yucatán"));
+        for (String s:List.of("Calle34 #252b 15 y 17 #","Calle 34 #252-B x 15 y 17","C.34 252b, Centro",
+                "C 34 x 15 y 17 #252B","Calle34 entre 15 y 17 No. 252B","34 #252 b","Calle 34 Número 252B",
+                "Calle 34 #252B, Centro, casa azul","Calle 34 #252b x15 y 17")) {
+            var row=Delivery.parse(id,Map.of("estado","listo","folio","0001","colonia","Centro","direccion",s+phone));
+            check(row.mapQuery().equals("Calle 34 252B, Centro, Mérida, Yucatán"));
+            check(row.address().equals(s) && row.phone().equals("9990000001"));
+        }
+        check(MapAddress.shortForm("Calle 12-A #345C x 7","Zona").equals("Calle 12A 345C, Zona"));
+        check(MapAddress.shortForm("C. 12 #345 x 7","Zona").equals("Calle 12 345, Zona"));
+        check(MapAddress.shortForm("Av. 12 #345","Zona").equals("Avenida 12 345, Zona"));
+        check(MapAddress.shortForm("C. 12 bis #345","Zona").equals("Calle 12 Bis 345, Zona"));
+        for(String s:List.of("Calle 34 x 15 y 17", "Calle 34 entre 15 y 17", "Calle 34 15 y 17",
+                "Calle 34 #252 #256", "S/N", "Av. Itzáes", "Calle 34", "Calle 34 #1234567890", ""))
+            check(MapAddress.shortForm(s,"Centro").isEmpty());
         check(!legacy.mapQuery().contains("999")&&!legacy.mapQuery().contains("Portón"));
         check(Delivery.parse(id,Map.of("estado","listo","folio","0022",
             "direccion","Calle 1\r\nTelefono de entrega: 999 000 0003")).phone().equals("9990000003"));

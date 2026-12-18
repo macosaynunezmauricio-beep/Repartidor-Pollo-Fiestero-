@@ -32,3 +32,7 @@ El repartidor solo lee documentos activos propios; la app no cambia estados. Las
 En reparto real el contacto compartido aparece en la tarjeta y el detalle del folio activo. El marcador y el portapapeles son acciones manuales. La búsqueda en Google Maps usa calle, colonia y Mérida, Yucatán. Omite el teléfono y las referencias. Con domicilio pendiente sigue disponible la llamada si Caja envió el número.
 
 El detalle permite seleccionar texto, hacer capturas y consultar la vista de aplicaciones recientes. La pantalla de acceso mantiene la protección. Las capturas y los datos copiados quedan fuera del control de la aplicación y pueden seguir en el teléfono tras entregar el pedido. Al volver a la bandeja se verifica el folio con Caja.
+
+### Repartidor 0.2.5
+
+La búsqueda en Maps usa la calle, el número exterior con su letra y la colonia. Los cruces y notas permanecen en el detalle y se conservan al copiar la dirección original. En domicilios sin número claro o con formatos ambiguos se permite ajustar la consulta antes de abrir Maps. Los ajustes del repartidor solo afectan a esa búsqueda.
