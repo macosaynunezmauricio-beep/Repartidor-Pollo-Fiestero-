@@ -12,16 +12,31 @@ record Delivery(String id, String folio, String colonia, String direccion, Strin
     // Caja 1.4.24 conserva la ficha legible para repartidores 0.2.2.
     private static final String WAIT = "Dirección pendiente · Espera a Caja";
     private static final String KITCHEN = "Listo en cocina · Dirección pendiente";
-    private static final String CONTACT = "\nTeléfono de entrega · ";
+    // Leer solo la última línea de contacto de Caja. Nunca deducir números de calles o referencias.
+    private static final java.util.regex.Pattern CONTACT = java.util.regex.Pattern.compile(
+        "(?:\\r?\\n|[ \\t]+)Tel[eé]fono de entrega[ \\t]*[·:][ \\t]*(.*)$",
+        java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
     private static String street(String raw) {
-        int line = raw.lastIndexOf(CONTACT);
-        return (line < 0 ? raw : raw.substring(0, line)).trim();
+        var marker = CONTACT.matcher(raw);
+        return (marker.find() ? raw.substring(0,marker.start()) : raw).trim();
     }
     String phone() {
-        int line = direccion.lastIndexOf(CONTACT);
-        if (line < 0 || !id.startsWith("caja-operativa-")) return "";
-        String digits = direccion.substring(line + CONTACT.length());
-        return digits.matches("[0-9]{10}") ? digits : "";
+        if (!id.startsWith("caja-operativa-")) return "";
+        var marker = CONTACT.matcher(direccion);
+        if (!marker.find()) return "";
+        String digits = marker.group(1).replaceAll("[() .\\t-]", "");
+        return digits.matches("(?:\\+?52)?[0-9]{10}") ? digits.substring(digits.length()-10) : "";
+    }
+    String destination() {
+        String street = address();
+        if (street.isEmpty()) return "";
+        String area = colonia.trim();
+        return street + (area.isEmpty() || street.toLowerCase(Locale.ROOT).contains(area.toLowerCase(Locale.ROOT))
+            ? "" : ", " + area);
+    }
+    String mapQuery() {
+        String target = destination();
+        return target.isEmpty() ? "" : target + ", Mérida, Yucatán, México";
     }
     boolean kitchenReady() { return KITCHEN.equals(street(direccion)); }
     private static boolean pending(String raw) {

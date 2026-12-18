@@ -102,11 +102,13 @@ public final class MainActivity extends Activity {
         operativo=signedIn()&&auth.getCurrentUser().getUid().equals(channelPrefs().getString("operativoUid",null));
         demo = state != null && state.getBoolean("demo");
         if (demo) rows.addAll(Delivery.demo(System.currentTimeMillis()));
+        if (state != null && (demo || signedIn())) selected = state.getString("folioActivo");
         showToday = state != null && state.getBoolean("showToday") && (demo || signedIn());
         draw();
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putBoolean("demo", demo);
+        if(selected != null) out.putString("folioActivo",selected);
         out.putBoolean("showToday", showToday);
         super.onSaveInstanceState(out);
     }
@@ -118,10 +120,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStop() {
         active = false;
+        // Mantener la vista para Recientes. Al volver, listen() vuelve a validar el folio.
         if (operativo) {
             live = false;
             rows.clear();
-            panel.removeAllViews();
         }
         stopListening();
         stopToday();
@@ -275,8 +277,11 @@ public final class MainActivity extends Activity {
     }
     private void draw() {
         final boolean inList = (demo || signedIn()) && selected == null;
-        final boolean captureAllowed = demo || inList;
-        if (!captureAllowed) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        final boolean captureAllowed = demo || signedIn();
+        if (!captureAllowed) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
+        }
         int previousY = inList && scroll != null && scroll.getTag() == Boolean.TRUE ? scroll.getScrollY() : 0;
         scroll = new ScrollView(this); scroll.setTag(inList); scroll.setFillViewport(true); scroll.setBackgroundColor(BKG);
         scroll.setClipToPadding(false);
@@ -304,8 +309,7 @@ public final class MainActivity extends Activity {
         put(panel, demo ? "DEMO · Datos ficticios" : syncMessage, 14, demo ? BRAND : (live ? READY : SUB), true, 7);
         Delivery item = selected == null ? null : find(selected);
         if (item == null) showList(); else showDetail(item);
-        // Real addresses and sign-in remain protected. Wait until the safe view draws
-        // before removing the flag, so a screenshot cannot contain the previous detail.
+        // No liberar la captura hasta que la pantalla de acceso haya salido de la vista.
         if (captureAllowed) allowSafeCapture();
         if (previousY > 0) {
             ScrollView target = scroll;
@@ -315,8 +319,9 @@ public final class MainActivity extends Activity {
     private void allowSafeCapture(){
         ScrollView safe = scroll;
         safe.postOnAnimation(() -> safe.postOnAnimation(() -> {
-            if (scroll == safe && (demo || (signedIn() && selected == null))) {
+            if (scroll == safe && (demo || signedIn())) {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(true);
             }
         }));
     }
@@ -458,6 +463,8 @@ public final class MainActivity extends Activity {
             if (isReady) { label.setBackground(shape(LIGHT_GREEN, 8, 0)); label.setPadding(dp(8),dp(3),dp(8),dp(3)); }
             put(card, "Folio " + row.folio(), 23, INK, true, 5);
             put(card, fallback(row.colonia(), "Colonia sin capturar"), 16, SUB, false, 3);
+            if (operativo && live && !demo && !row.phone().isEmpty())
+                put(card, "Tel. " + row.phone(), 16, INK, true, 4);
             put(card, row.payment(), 16, INK, true, 6);
             add(panel, card, 10);
         }
@@ -470,9 +477,36 @@ public final class MainActivity extends Activity {
         add(panel, button(demo ? "Salir de la demo" : "Cerrar sesión", false, this::leave), 12);
     }
     private String fallback(String value, String empty) { return value.isEmpty() ? empty : value; }
+    private boolean currentDelivery(Delivery row) {
+        return active && operativo && live && signedIn() && !demo && find(selected)==row
+            && auth.getCurrentUser().getUid().equals(currentUid);
+    }
+    private void copyText(Delivery row, String label, String value) {
+        if (!(currentDelivery(row) || (demo && active && find(selected)==row)) || value.isEmpty()) return;
+        ClipData clip = ClipData.newPlainText(label, value);
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.os.PersistableBundle extras = new android.os.PersistableBundle();
+            extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+        }
+        getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copiado", Toast.LENGTH_SHORT).show();
+    }
+    private void openMaps(Delivery row) {
+        if (!currentDelivery(row) || row.missingAddress()) return;
+        Uri search = Uri.parse("https://www.google.com/maps/search/").buildUpon()
+            .appendQueryParameter("api","1").appendQueryParameter("query",row.mapQuery()).build();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,search).setPackage("com.google.android.apps.maps"));
+        } catch (ActivityNotFoundException | SecurityException noApp) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, search)); }
+            catch (ActivityNotFoundException | SecurityException noBrowser) {
+                Toast.makeText(this, "No se pudo abrir Maps. Usa Copiar dirección.",Toast.LENGTH_LONG).show();
+            }
+        }
+    }
     private void dialCustomer(Delivery row) {
-        if (!active || !operativo || !live || !signedIn() || demo || find(selected) != row ||
-            !auth.getCurrentUser().getUid().equals(currentUid) || row.phone().isEmpty()) return;
+        if (!currentDelivery(row) || row.phone().isEmpty()) return;
         try {
             startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", row.phone(), null)));
         } catch (ActivityNotFoundException | SecurityException unavailable) {
@@ -485,23 +519,31 @@ public final class MainActivity extends Activity {
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(dp(16),dp(14),dp(16),dp(16));
         info.setBackground(shape(PAPER, 18, BORDER));
-        put(info, "Folio " + row.folio(), 26, INK, true, 0);
+        put(info, "Folio " + row.folio(), 26, INK, true, 0).setTextIsSelectable(true);
         put(info, operativo ? row.dispatchLabel() : row.status().label, 16, row.status() == Delivery.Status.READY ? READY : BRAND, true, 4);
         put(info, "COLONIA", 12, SUB, true, 16);
-        put(info, fallback(row.colonia(), "Colonia sin capturar"), 18, INK, true, 2);
+        put(info, fallback(row.colonia(), "Colonia sin capturar"), 18, INK, true, 2).setTextIsSelectable(true);
         put(info, "DOMICILIO", 12, SUB, true, 16);
         put(info, operativo ? fallback(row.address(), "Espera la dirección de Caja antes de salir.")
-            : fallback(row.direccion(), "Sin domicilio capturado · consulta a caja"), 18, INK, false, 2);
-        if (operativo && live && !demo) {
-            if (row.phone().isEmpty()) put(info, "Teléfono no registrado", 15, SUB, false, 12);
-            else {
-                put(info, "Teléfono del cliente · " + row.phone(), 17, INK, true, 12);
-                add(info, button("Llamar al cliente", false, () -> dialCustomer(row)), 6);
-            }
+            : fallback(row.direccion(), "Sin domicilio capturado · consulta a caja"), 18, INK, false, 2)
+            .setTextIsSelectable(!row.missingAddress());
+        boolean linked=currentDelivery(row);
+        if (linked) {
+            if (row.phone().isEmpty()) put(info, "Caja no compartió un teléfono en este pedido", 15, SUB, false, 12);
+            else put(info, "Teléfono · " + row.phone(), 18, INK, true, 12).setTextIsSelectable(true);
         }
         put(info, "REFERENCIAS", 12, SUB, true, 16);
-        put(info, fallback(row.referencias(), "Sin referencias"), 17, INK, false, 2);
-        put(info, row.payment(), 19, READY, true, 18);
+        put(info, fallback(row.referencias(), "Sin referencias"), 17, INK, false, 2)
+            .setTextIsSelectable(!row.referencias().isEmpty());
+        put(info, row.payment(), 19, READY, true, 18).setTextIsSelectable(true);
         add(panel, info, 12);
+        if ((linked || demo) && !row.missingAddress()) {
+            if (linked) add(panel, button("Abrir en Google Maps", true, () -> openMaps(row)), 10);
+            add(panel,button("Copiar dirección",false,()->copyText(row,"Dirección",row.destination())),8);
+        }
+        if (linked && !row.phone().isEmpty()) {
+            add(panel,button("Llamar al cliente",row.missingAddress(),()->dialCustomer(row)),8);
+            add(panel,button("Copiar teléfono",false,()->copyText(row,"Teléfono",row.phone())),8);
+        }
     }
 }

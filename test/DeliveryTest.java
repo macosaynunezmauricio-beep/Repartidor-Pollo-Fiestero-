@@ -34,6 +34,17 @@ public class DeliveryTest {
         check(Delivery.parse(id,Map.of("estado","listo","folio","0022","direccion","Calle"+phone+"#")).phone().isEmpty());
         check(Delivery.parse("caja-piloto-12345678",Map.of("estado","listo","folio","0022","direccion","Calle"+phone)).phone().isEmpty());
         check(Delivery.parse(id,Map.of("estado","listo","folio","0022","direccion","Calle 1")).phone().isEmpty());
-        System.out.println("Bandeja, dirección pendiente, contacto y cobro verificados.");
+        check(pending.destination().isEmpty() && readyInKitchen.mapQuery().isEmpty());
+        var legacy = Delivery.parse(id,Map.of("folio","0023","estado","listo","colonia","Esperanza",
+            "direccion","Calle 59 #266 x 14  Teléfono de entrega · +52 (999) 000-0002","referencias","Portón azul"));
+        check(legacy.phone().equals("9990000002"));
+        check(legacy.destination().equals("Calle 59 #266 x 14, Esperanza"));
+        check(legacy.mapQuery().equals(legacy.destination()+", Mérida, Yucatán, México"));
+        check(!legacy.mapQuery().contains("999")&&!legacy.mapQuery().contains("Portón"));
+        check(Delivery.parse(id,Map.of("estado","listo","folio","0022",
+            "direccion","Calle 1\r\nTelefono de entrega: 999 000 0003")).phone().equals("9990000003"));
+        check(Delivery.parse(id,Map.of("estado","listo","folio","0022",
+            "direccion","Calle 9990000004","referencias","9990000004")).phone().isEmpty());
+        System.out.println("Bandeja, dirección pendiente, contacto y búsquedas sin datos privados verificadas.");
     }
 }
