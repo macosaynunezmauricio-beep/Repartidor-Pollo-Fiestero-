@@ -44,8 +44,19 @@ adb('shell','input','swipe','520','630','520','1640','350')
 # El detalle debe admitir una captura normal y continuar abierto al volver.
 shot=p.check_output(['adb','exec-out','screencap','-p'])
 assert shot.startswith(b'\x89PNG') and len(shot)>10000
-adb('shell','input','keyevent','3')
-adb('shell','am','start','-W','-n',PACKAGE+'/.MainActivity')
+# Esperar a que otra actividad haya tomado el foco antes de regresar.
+# Enviar HOME y relanzar de inmediato deja al launcher encima en API 36.
+def wait_focus(package):
+    for _ in range(40):
+        focused=[s for s in adb('shell','dumpsys','window','windows').splitlines()
+                 if 'mCurrentFocus=' in s and package in s]
+        if focused: return
+        time.sleep(.25)
+    raise AssertionError('No llegó al frente '+package)
+adb('shell','am','start','-W','-a','android.settings.SETTINGS')
+wait_focus('com.android.settings')
+adb('shell','input','keyevent','4')
+wait_focus(PACKAGE)
 find('Calle de ejemplo 300')
 tap('Volver a pedidos')
 tap('Listos · 2')
