@@ -48,9 +48,11 @@ assert shot.startswith(b'\x89PNG') and len(shot)>10000
 # Enviar HOME y relanzar de inmediato deja al launcher encima en API 36.
 def wait_focus(package):
     for _ in range(40):
-        focused=[s for s in adb('shell','dumpsys','window','windows').splitlines()
-                 if 'mCurrentFocus=' in s and package in s]
-        if focused: return
+        focus=adb('shell','dumpsys','activity','activities')
+        if any(package+'/' in line and ('ResumedActivity' in line or 'mResumed' in line)
+               for line in focus.splitlines()): return
+        windows=adb('shell','dumpsys','window')
+        if any(package+'/' in line and 'mCurrentFocus=' in line for line in windows.splitlines()): return
         time.sleep(.25)
     raise AssertionError('No llegó al frente '+package)
 adb('shell','am','start','-W','-a','android.settings.SETTINGS')

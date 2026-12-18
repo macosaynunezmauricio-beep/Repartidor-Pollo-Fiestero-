@@ -326,7 +326,7 @@ public final class MainActivity extends Activity {
         }));
     }
     private void showTodayPanel(){
-        put(panel, (demo?"DEMO · ":"PILOTO · ")+todayDay+" · Mérida",14,BRAND,true,8);
+        put(panel, (demo?"DEMO · ":operativo?"REPARTO REAL · ":"PILOTO · ")+todayDay+" · Mérida",14,BRAND,true,8);
         add(panel,button("Volver a pedidos",false,this::leaveToday),10);
         if(!demo)put(panel,todayMessage,14,todayLive?READY:SUB,true,9);
         if(todayLive||!completed.isEmpty()){
@@ -347,7 +347,7 @@ public final class MainActivity extends Activity {
             put(card,row.due()==0?"Sin saldo por cobrar":"Por cobrar en Caja: "+DeliveredToday.money(row.due()),14,SUB,false,4);
             add(panel,card,9);
         }
-        if(todayLive&&completed.isEmpty())put(panel,"Todavía no hay entregas de esta prueba para hoy.",15,SUB,false,13);
+        if(todayLive&&completed.isEmpty())put(panel,"Todavía no hay entregas para hoy.",15,SUB,false,13);
         if(!demo)add(panel,button("Actualizar resumen",false,this::openToday),14);
     }
     private void home() {
