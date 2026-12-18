@@ -16,8 +16,10 @@ def find(text=None, missing=None):
             time.sleep(.5)
             continue
         nodes = {n.get('text'): n for n in rows if n.get('text')}
-        if (text is None or text in nodes) and (missing is None or missing not in nodes):
-            return nodes.get(text)
+        # Android puede mostrar en mayúsculas las acciones del diálogo nativo.
+        visible = {s.casefold(): n for s,n in nodes.items()}
+        if (text is None or text.casefold() in visible) and (missing is None or missing.casefold() not in visible):
+            return visible.get(text.casefold()) if text else None
         time.sleep(.3)
     raise AssertionError(f'Esperado {text!r}; ausente {missing!r}; visible: {list(nodes)}')
 def tap(text):
